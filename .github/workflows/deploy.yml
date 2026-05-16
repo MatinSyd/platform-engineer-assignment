@@ -1,0 +1,60 @@
+  name: Build and Deploy
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Docker Login to ACR
+        run: |
+          echo "${{ secrets.ACR_PASSWORD }}" | docker login ${{ secrets.ACR_LOGIN_SERVER }} \
+            -u ${{ secrets.ACR_USERNAME }} \
+            --password-stdin
+
+      - name: Build API image
+        run: |
+          docker build -t ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:${{ github.sha }} ./api
+          docker tag ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:${{ github.sha }} ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:latest
+
+      - name: Build Worker image
+        run: |
+          docker build -t ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:${{ github.sha }} ./worker
+          docker tag ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:${{ github.sha }} ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:latest
+
+      - name: Push API image
+        run: |
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:${{ github.sha }}
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:latest
+
+      - name: Push Worker image
+        run: |
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:${{ github.sha }}
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:latest
+
+      - name: Deploy API Container App
+        run: |
+          az containerapp update \
+            --name platform-api \
+            --resource-group platform-rg \
+            --image ${{ secrets.ACR_LOGIN_SERVER }}/platform-api:${{ github.sha }}
+
+      - name: Deploy Worker Container App
+        run: |
+          az containerapp update \
+            --name platform-worker \
+            --resource-group platform-rg \
+            --image ${{ secrets.ACR_LOGIN_SERVER }}/platform-worker:${{ github.sha }}
